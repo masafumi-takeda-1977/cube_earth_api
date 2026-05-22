@@ -15,6 +15,9 @@ var Encode = /** @class */ (function () {
      */
     Encode.LatLngToID = function (lat, lng, gridUnit) {
         if (gridUnit === void 0) { gridUnit = 1; }
+        if (lat == null || lng == null || isNaN(lat) || isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+            return '';
+        }
         var basis = Encode.getBasis({ lat: lat, lng: lng });
         if (!basis)
             return '';
@@ -96,9 +99,10 @@ var Encode = /** @class */ (function () {
         var lngs = new Array();
         var splitList = { 'lat': lats, 'lng': lngs, 'gridLat': gridLat, 'gridLng': gridLng };
         // リストの作成
+        // FP累積誤差を避けるためround6で量子化し、デコード値と一致させる
         for (var i = 0; i <= split; i++) {
-            splitList.lat.push(roundLat + gridLat * i);
-            splitList.lng.push(roundLng + gridLng * i);
+            splitList.lat.push(Math.round((roundLat + gridLat * i) * 1e6) / 1e6);
+            splitList.lng.push(Math.round((roundLng + gridLng * i) * 1e6) / 1e6);
         }
         // Indexの捜査
         var splitLatIndex = Encode.binarySearch1(splitList.lat, lat);
@@ -113,18 +117,26 @@ var Encode = /** @class */ (function () {
      */
     Encode.LatLngTo3DID = function (lat, lng, alt, unit) {
         if (unit === void 0) { unit = 1; }
+        if (lat == null || lng == null || isNaN(lat) || isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+            return '';
+        }
         var oneUnitAlts = Encode.getDivAltitude(unit);
         var basis = Encode.getBasis({ lat: lat, lng: lng });
         var list = Encode.getGridID(basis);
         var latIndex = Encode.binarySearch1(list.lat, lat);
         var lngIndex = Encode.binarySearch1(list.lng, lng);
+        // alt が配列末尾の値に一致するとき binarySearch1 は -1 を返すので、
+        // 最大値は一つ手前の区間 (最後から2番目) に収める。
+        var clampAltIndex = function (idx) {
+            return idx === -1 ? oneUnitAlts.length - 2 : idx;
+        };
         if (this.ONE_UNIT_GRID == unit) {
-            var aIndex = Encode.binarySearch1(oneUnitAlts, alt);
+            var aIndex = clampAltIndex(Encode.binarySearch1(oneUnitAlts, alt));
             return Encode.getAddress3D(latIndex, lngIndex, aIndex, list, oneUnitAlts, unit);
         }
         else {
             var _a = Encode.getSplitIndex(list, latIndex, lngIndex, lat, lng, unit), splitLatIndex = _a.splitLatIndex, splitLngIndex = _a.splitLngIndex, splitList = _a.splitList;
-            var aIndex = Encode.binarySearch1(oneUnitAlts, alt);
+            var aIndex = clampAltIndex(Encode.binarySearch1(oneUnitAlts, alt));
             return Encode.getAddress3D(splitLatIndex, splitLngIndex, aIndex, splitList, oneUnitAlts, unit);
         }
     };
@@ -185,16 +197,21 @@ var Encode = /** @class */ (function () {
         if (index === -1) {
             return undefined;
         }
-        var unitGridInfo = Encode.OneUnitLngs[Encode.binarySearch2(Encode.OneUnitLngs, latLng.lat)]; // 外周の誤差幅を持つ
+        var lngTableIdx = Encode.binarySearch2(Encode.OneUnitLngs, latLng.lat);
+        if (lngTableIdx === -1) {
+            return undefined;
+        }
+        var unitGridInfo = Encode.OneUnitLngs[lngTableIdx]; // 外周の誤差幅を持つ
         var gridLng = unitGridInfo[1] * Encode.ONE_UNIT_GRID;
         var errLng = unitGridInfo[2]; // 外周の誤差幅を持つ
         var basisLngs = [];
         // 経度範囲全体に渡って、誤差込みの基準経度グリッドを生成
+        // モジュロを使わず単調増加の生値を保持することでソート性を維持し、
+        // 西経・本初子午線・日付変更線をまたぐ場合も正しく二分探索できる。
+        // 入力経度を中心にオフセット計算することで浮動小数点累積誤差を防ぐ。
         var lngStep = gridLng * Encode.ONE_UNIT_GRID + errLng;
-        var minLng = latLng.lng - 2 * lngStep;
-        var maxLng = latLng.lng + 2 * lngStep;
-        for (var lng = minLng; lng <= maxLng; lng += lngStep) {
-            basisLngs.push((lng + 360) % 360); // 正規化
+        for (var k = -2; k <= 2; k++) {
+            basisLngs.push(latLng.lng + k * lngStep);
         }
         var index2 = Encode.binarySearch1(basisLngs, latLng.lng);
         // TODO: index = 0 ,index2 = 0のときも対応する。
@@ -202,18 +219,9 @@ var Encode = /** @class */ (function () {
             return undefined;
         }
         return [
-            {
-                lat: Encode.OneUnitLats[index - 1],
-                lng: basisLngs[index2 - 1] < 0 ? basisLngs[index2 - 1] + 360 : basisLngs[index2 - 1],
-            },
-            {
-                lat: Encode.OneUnitLats[index],
-                lng: basisLngs[index2] < 0 ? basisLngs[index2] + 360 : basisLngs[index2],
-            },
-            {
-                lat: Encode.OneUnitLats[index + 1],
-                lng: basisLngs[index2 + 1] < 0 ? basisLngs[index2 + 1] + 360 : basisLngs[index2 + 1],
-            },
+            { lat: Encode.OneUnitLats[index - 1], lng: basisLngs[index2 - 1] },
+            { lat: Encode.OneUnitLats[index],     lng: basisLngs[index2] },
+            { lat: Encode.OneUnitLats[index + 1], lng: basisLngs[index2 + 1] },
         ];
     };
     Encode.getAddress = function (latIndex, lngIndex, list, unit) {
@@ -338,7 +346,10 @@ var Encode = /** @class */ (function () {
     Encode.binarySearch2 = function (grid, value) {
         if (grid.length < 2)
             return -1;
-        var normalizedValue = value > 90 ? value - 90 : value;
+        // 南半球（負の緯度）は絶対値を取り、北半球と同じ経度間隔テーブルを参照する。
+        // 90度超えは折り返し処理（元々の動作を維持）。
+        var normalizedValue = Math.abs(value);
+        if (normalizedValue > 90) normalizedValue -= 90;
         var left = 0;
         var right = grid.length - 2; // grid[i+1] を使うので
         while (left <= right) {

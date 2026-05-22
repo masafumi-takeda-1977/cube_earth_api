@@ -20,21 +20,13 @@ var Decode = /** @class */ (function () {
         catch (err) {
             console.error(err.message);
         }
-        // 先頭ビットが1の場合は、マイナス値なので補数を取る
-        if (arr.substring(0, 32)[0] === '1') {
-            info.lat = -Util_1.Util.round6(~parseInt(arr.substring(0, 32), 2) * 1e-6);
-        }
-        else {
-            info.lat = Util_1.Util.round6(parseInt(arr.substring(0, 32), 2) * 1e-6);
-        }
+        // 符号付き32bit整数として復元（2の補数）
+        var latRaw = parseInt(arr.substring(0, 32), 2);
+        info.lat = Util_1.Util.round6((latRaw >= 0x80000000 ? latRaw - 0x100000000 : latRaw) * 1e-6);
         info.gridLat = Util_1.Util.round6(parseInt(arr.substring(32, 48), 2) * 1e-6);
-        // 先頭ビットが1の場合は、マイナス値なので補数を取る
-        if (arr.substring(40, 72)[0] === '1') {
-            info.lng = -Util_1.Util.round6(~parseInt(arr.substring(48, 80), 2) * 1e-6);
-        }
-        else {
-            info.lng = Util_1.Util.round6(parseInt(arr.substring(48, 80), 2) * 1e-6);
-        }
+        // 経度の符号ビットは bit48（lngフィールドの先頭）で判定する
+        var lngRaw = parseInt(arr.substring(48, 80), 2);
+        info.lng = Util_1.Util.round6((lngRaw >= 0x80000000 ? lngRaw - 0x100000000 : lngRaw) * 1e-6);
         info.gridLng = Util_1.Util.round6(parseInt(arr.substring(80, 96), 2) * 1e-6);
         var unit = parseInt(arr.substring(96, 108), 2);
         var grid = {
@@ -60,21 +52,13 @@ var Decode = /** @class */ (function () {
         catch (err) {
             console.error(err);
         }
-        // 先頭ビットが1の場合は、マイナス値なので補数を取る
-        if (arr.substring(0, 32)[0] === '1') {
-            info.lat = -Util_1.Util.round6(~parseInt(arr.substring(0, 32), 2) * 1e-6);
-        }
-        else {
-            info.lat = Util_1.Util.round6(parseInt(arr.substring(0, 32), 2) * 1e-6);
-        }
+        // 符号付き32bit整数として復元（2の補数）
+        var latRaw = parseInt(arr.substring(0, 32), 2);
+        info.lat = Util_1.Util.round6((latRaw >= 0x80000000 ? latRaw - 0x100000000 : latRaw) * 1e-6);
         info.gridLat = Util_1.Util.round6(parseInt(arr.substring(32, 48), 2) * 1e-6);
-        // 先頭ビットが1の場合は、マイナス値なので補数を取る
-        if (arr.substring(40, 72)[0] === '1') {
-            info.lng = -Util_1.Util.round6(~parseInt(arr.substring(48, 80), 2) * 1e-6);
-        }
-        else {
-            info.lng = Util_1.Util.round6(parseInt(arr.substring(48, 80), 2) * 1e-6);
-        }
+        // 経度の符号ビットは bit48（lngフィールドの先頭）で判定する
+        var lngRaw = parseInt(arr.substring(48, 80), 2);
+        info.lng = Util_1.Util.round6((lngRaw >= 0x80000000 ? lngRaw - 0x100000000 : lngRaw) * 1e-6);
         info.gridLng = Util_1.Util.round6(parseInt(arr.substring(80, 96), 2) * 1e-6);
         var unit = parseInt(arr.substring(111, 120), 2);
         var oneUnitAlts = Encode_1.default.getDivAltitude(unit);
