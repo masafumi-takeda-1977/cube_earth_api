@@ -17,7 +17,6 @@ var __extends = (this && this.__extends) || (function () {
 Object.defineProperty(exports, "__esModule", { value: true });
 var LatLng_1 = require("../models/LatLng");
 var HitTest_1 = require("../util/HitTest");
-var Decode_1 = require("./Decode");
 var Encode_1 = require("./Encode");
 var CEex = /** @class */ (function (_super) {
     __extends(CEex, _super);
@@ -44,9 +43,10 @@ var CEex = /** @class */ (function (_super) {
         if (this.ONE_UNIT_GRID == unit) {
             var gridLng = 0;
             var gridLat = 0;
-            while (lat - gridLat <= maxLat) {
+            while (lat <= maxLat) {
                 lng = minLng;
-                while (lng - gridLng <= maxLng) {
+                var nextLat = lat;
+                while (lng <= maxLng) {
                     // let gridLng = CEex.getPitchLngFromLatLng(new LatLng(lat, lng));
                     var latIndex = CEex.binarySearch1(list.lat, lat);
                     var lngIndex = CEex.binarySearch1(list.lng, lng);
@@ -57,16 +57,17 @@ var CEex = /** @class */ (function (_super) {
                         latIndex = CEex.binarySearch1(list.lat, lat);
                         lngIndex = CEex.binarySearch1(list.lng, lng);
                     }
-                    var gridId = CEex.LatLngToID(list.lat[latIndex], list.lng[lngIndex], unit);
+                    var gridId = JSON.parse(CEex.LatLngToID(list.lat[latIndex], list.lng[lngIndex], unit));
                     gridLat = list.gridLat;
                     gridLng = list.gridLng;
-                    ret.push({ id: gridId, grid: Decode_1.default.gridIdToLatlng(gridId) });
+                    ret.push(gridId);
                     if (ret.length > 1024 * 20) { // ブロック数が1024 * 20を限度とする
                         return ret;
                     }
-                    lng += gridLng;
+                    nextLat = gridId.grid.bounds.north;
+                    lng = Math.max(gridId.grid.bounds.east + 1e-6, lng + gridLng);
                 }
-                lat += gridLat;
+                lat = Math.max(nextLat + 1e-6, lat + gridLat);
             }
             return ret;
         }
@@ -74,9 +75,10 @@ var CEex = /** @class */ (function (_super) {
             // unitの指定がある場合
             var gridLng = 0;
             var gridLat = 0;
-            while (lat - gridLat <= maxLat) {
+            while (lat <= maxLat) {
                 lng = minLng;
-                while (lng - gridLng <= maxLng) {
+                var nextLat = lat;
+                while (lng <= maxLng) {
                     // 500mピッチのGridLng
                     var latIndex = CEex.binarySearch1(list.lat, lat);
                     var lngIndex = CEex.binarySearch1(list.lng, lng);
@@ -95,6 +97,9 @@ var CEex = /** @class */ (function (_super) {
                     gridLat = splitList.gridLat;
                     // const gridId = CEex.LatLngToID(list.lat[latIndex], list.lng[lngIndex], unit);
                     ret.push(gridId);
+                    nextLat = gridId.grid.bounds.north;
+                    gridLat = Math.max(nextLat + 1e-6, lat + gridLat) - lat;
+                    gridLng = Math.max(gridId.grid.bounds.east + 1e-6, lng + gridLng) - lng;
                     // if (ret.length > 1024) { // ブロック数が1024を限度とする
                     //   return ret;
                     // }
@@ -184,6 +189,10 @@ var CEex = /** @class */ (function (_super) {
         if (unit <= 0) {
             throw new Error('unitは0より大きい値を指定してください。');
         }
+        var center = JSON.parse(CEex.LatLngTo3DID(latlng.lat, latlng.lng, alt, unit));
+        var bounds = center.grid.bounds;
+        var latPitch = bounds.north - bounds.south;
+        var lngPitch = bounds.east - bounds.west;
         var ret = [];
         var basisId = CEex.getBasis(latlng);
         var oneUnitAlts = Encode_1.default.getDivAltitude(unit);
@@ -193,9 +202,11 @@ var CEex = /** @class */ (function (_super) {
             for (var j = -numOf; j < numOf; j++) {
                 for (var k = 0; k < numOf * 2; k++) {
                     // 基準座標からのオフセットを計算
-                    var latIndex = CEex.binarySearch1(list.lat, latlng.lat + i * list.gridLat);
-                    var lngIndex = CEex.binarySearch1(list.lng, latlng.lng + j * list.gridLng);
-                    var altIndex = CEex.binarySearch1(oneUnitAlts, alt + k * unit);
+                    var lat = bounds.south + i * latPitch;
+                    var lng = bounds.west + j * lngPitch;
+                    var latIndex = CEex.binarySearch1(list.lat, lat);
+                    var lngIndex = CEex.binarySearch1(list.lng, lng);
+                    var altIndex = CEex.binarySearch1(oneUnitAlts, center.grid.altitude.lower + k * unit);
                     // Indexがない場合は、MaxIndexから引っ張る必要があるが日本で使うのでとりあえず　考慮しない
                     if (latIndex >= 0 && lngIndex >= 0 && altIndex >= 0) {
                         // ここが重いのでキャッシュを作りながら実装する。
@@ -205,7 +216,6 @@ var CEex = /** @class */ (function (_super) {
                             gridId = Encode_1.default.getAddress3D(latIndex, lngIndex, altIndex, list, oneUnitAlts, unit);
                         }
                         else {
-                            var lat = list.lat[latIndex], lng = list.lng[lngIndex];
                             var _a = Encode_1.default.getSplitIndex(list, latIndex, lngIndex, lat, lng, unit), splitLatIndex = _a.splitLatIndex, splitLngIndex = _a.splitLngIndex, splitList = _a.splitList;
                             //const aIndex = Encode.binarySearch1(oneUnitAlts, alt);
                             gridId = Encode_1.default.getAddress3D(splitLatIndex, splitLngIndex, altIndex, splitList, oneUnitAlts, unit);
@@ -217,9 +227,7 @@ var CEex = /** @class */ (function (_super) {
                 }
             }
         }
-        var center = JSON.parse(CEex.LatLngTo3DID(latlng.lat, latlng.lng, alt, unit));
         var retAdd = { center: center, elements: ret };
-        console.log('length:', ret.length);
         return retAdd;
     };
     return CEex;
